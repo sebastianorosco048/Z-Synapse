@@ -1,0 +1,30 @@
+# Docker Compose configuration for Fraud Validation Microservice
+
+version: '3.8'
+
+services:
+  fraud-validation-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fraud-validation-api
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=INFO
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - fraud-validation-network
+
+networks:
+  fraud-validation-network:
+    driver: bridge
+
+# Made with Bob

@@ -1,0 +1,614 @@
+{
+  "$schema": "https://skills.watsonx.ibm.com/schemas/v1/skills.json",
+  "name": "Fraud Validation Service",
+  "description": "Modern fraud validation microservice that validates financial transactions against fraud detection rules. Replaces legacy COBOL VALFRAUD system with cloud-native REST API.",
+  "version": "1.0.0",
+  "provider": {
+    "name": "Synapse-Z Team",
+    "contact": "support@synapse-z.com"
+  },
+  "baseUrl": "https://crouch-haunt-wilt.ngrok-free.dev",
+  "authentication": {
+    "type": "none"
+  },
+  "skills": [
+    {
+      "id": "validate_transaction",
+      "name": "Validate Transaction",
+      "description": "Validates a single financial transaction against fraud detection rules. Checks if transaction is high-risk (>$5000) and requires fraud protection, or if it's a valid low-risk FUND transaction.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/v1/validate"
+      },
+      "input": {
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "origin_account",
+          "destination_account",
+          "amount",
+          "transaction_type",
+          "client_id",
+          "client_name",
+          "is_fraud_protected"
+        ],
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "description": "Unique transaction identifier",
+            "example": "TRX001",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "origin_account": {
+            "type": "string",
+            "description": "Account from which funds are transferred",
+            "example": "ACC001",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "destination_account": {
+            "type": "string",
+            "description": "Account to which funds are transferred",
+            "example": "ACC002",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "amount": {
+            "type": "string",
+            "description": "Transaction amount as decimal string (e.g., '3000.00')",
+            "example": "3000.00",
+            "pattern": "^\\d+(\\.\\d{1,2})?$"
+          },
+          "transaction_type": {
+            "type": "string",
+            "description": "Transaction type code: FUND (fund transfer), WDRL (withdrawal), or DPST (deposit)",
+            "example": "FUND",
+            "enum": ["FUND", "WDRL", "DPST"]
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Client identifier",
+            "example": "C001",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "client_name": {
+            "type": "string",
+            "description": "Client full name",
+            "example": "John Doe",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "is_fraud_protected": {
+            "type": "boolean",
+            "description": "Whether client has fraud protection enabled",
+            "example": false
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Transaction timestamp in ISO 8601 format",
+            "example": "2026-05-03T05:00:00Z"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional transaction description",
+            "example": "Monthly transfer",
+            "maxLength": 500
+          },
+          "reference": {
+            "type": "string",
+            "description": "Optional external reference number",
+            "example": "REF-12345",
+            "maxLength": 100
+          },
+          "client_email": {
+            "type": "string",
+            "format": "email",
+            "description": "Optional client email address",
+            "example": "john.doe@example.com",
+            "maxLength": 200
+          },
+          "client_phone": {
+            "type": "string",
+            "description": "Optional client phone number",
+            "example": "+1-555-0123",
+            "maxLength": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "is_approved": {
+            "type": "boolean",
+            "description": "Whether the transaction was approved"
+          },
+          "response_code": {
+            "type": "integer",
+            "description": "Response code: 0 (approved), 403 (rejected), 400 (bad request), 500 (error)"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable message explaining the result"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Specific reason for rejection (if rejected)",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Additional metadata about the validation",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "description": "Transaction amount"
+              },
+              "transaction_type": {
+                "type": "string",
+                "description": "Transaction type"
+              },
+              "risk_level": {
+                "type": "string",
+                "description": "Risk level: HIGH or LOW"
+              }
+            }
+          },
+          "updated_client": {
+            "type": "object",
+            "description": "Updated client information if fraud protection was automatically enabled",
+            "nullable": true
+          }
+        }
+      },
+      "examples": [
+        {
+          "name": "Approve low-risk transaction",
+          "input": {
+            "transaction_id": "TRX001",
+            "origin_account": "ACC001",
+            "destination_account": "ACC002",
+            "amount": "3000.00",
+            "transaction_type": "FUND",
+            "client_id": "C001",
+            "client_name": "John Doe",
+            "is_fraud_protected": false
+          },
+          "output": {
+            "is_approved": true,
+            "response_code": 0,
+            "message": "Low-risk FUND transaction approved",
+            "reason": null,
+            "metadata": {
+              "amount": "3000.00",
+              "transaction_type": "FUND",
+              "risk_level": "LOW"
+            }
+          }
+        },
+        {
+          "name": "Reject high-risk transaction without protection",
+          "input": {
+            "transaction_id": "TRX002",
+            "origin_account": "ACC003",
+            "destination_account": "ACC004",
+            "amount": "6000.00",
+            "transaction_type": "FUND",
+            "client_id": "C002",
+            "client_name": "Jane Smith",
+            "is_fraud_protected": false
+          },
+          "output": {
+            "is_approved": false,
+            "response_code": 403,
+            "message": "High-risk transaction rejected: fraud protection required",
+            "reason": "HIGH_AMOUNT_WITHOUT_PROTECTION",
+            "metadata": {
+              "amount": "6000.00",
+              "transaction_type": "FUND",
+              "risk_level": "HIGH"
+            }
+          }
+        },
+        {
+          "name": "Approve high-risk transaction with protection",
+          "input": {
+            "transaction_id": "TRX003",
+            "origin_account": "ACC005",
+            "destination_account": "ACC006",
+            "amount": "7500.00",
+            "transaction_type": "FUND",
+            "client_id": "C003",
+            "client_name": "Bob Johnson",
+            "is_fraud_protected": true
+          },
+          "output": {
+            "is_approved": true,
+            "response_code": 0,
+            "message": "High-risk transaction approved with fraud protection",
+            "reason": null,
+            "metadata": {
+              "amount": "7500.00",
+              "transaction_type": "FUND",
+              "risk_level": "HIGH"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "validate_batch",
+      "name": "Validate Multiple Transactions",
+      "description": "Validates multiple financial transactions in a single batch request. Processes up to 100 transactions and returns individual results plus summary statistics.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/v1/validate/batch"
+      },
+      "input": {
+        "type": "object",
+        "required": ["transactions"],
+        "properties": {
+          "transactions": {
+            "type": "array",
+            "description": "List of transactions to validate (1-100 items)",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": [
+                "transaction_id",
+                "origin_account",
+                "destination_account",
+                "amount",
+                "transaction_type",
+                "client_id",
+                "client_name",
+                "is_fraud_protected"
+              ],
+              "properties": {
+                "transaction_id": {
+                  "type": "string",
+                  "description": "Unique transaction identifier"
+                },
+                "origin_account": {
+                  "type": "string",
+                  "description": "Origin account"
+                },
+                "destination_account": {
+                  "type": "string",
+                  "description": "Destination account"
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Transaction amount"
+                },
+                "transaction_type": {
+                  "type": "string",
+                  "enum": ["FUND", "WDRL", "DPST"]
+                },
+                "client_id": {
+                  "type": "string",
+                  "description": "Client identifier"
+                },
+                "client_name": {
+                  "type": "string",
+                  "description": "Client name"
+                },
+                "is_fraud_protected": {
+                  "type": "boolean",
+                  "description": "Fraud protection status"
+                }
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "description": "List of validation results for each transaction",
+            "items": {
+              "type": "object",
+              "properties": {
+                "is_approved": {
+                  "type": "boolean"
+                },
+                "response_code": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "metadata": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "description": "Summary statistics for the batch",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "description": "Total number of transactions processed"
+              },
+              "approved": {
+                "type": "integer",
+                "description": "Number of approved transactions"
+              },
+              "rejected": {
+                "type": "integer",
+                "description": "Number of rejected transactions"
+              },
+              "errors": {
+                "type": "integer",
+                "description": "Number of transactions with errors"
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "name": "Validate two transactions",
+          "input": {
+            "transactions": [
+              {
+                "transaction_id": "TRX001",
+                "origin_account": "ACC001",
+                "destination_account": "ACC002",
+                "amount": "3000.00",
+                "transaction_type": "FUND",
+                "client_id": "C001",
+                "client_name": "John Doe",
+                "is_fraud_protected": false
+              },
+              {
+                "transaction_id": "TRX002",
+                "origin_account": "ACC003",
+                "destination_account": "ACC004",
+                "amount": "6000.00",
+                "transaction_type": "FUND",
+                "client_id": "C002",
+                "client_name": "Jane Smith",
+                "is_fraud_protected": true
+              }
+            ]
+          },
+          "output": {
+            "results": [
+              {
+                "is_approved": true,
+                "response_code": 0,
+                "message": "Low-risk FUND transaction approved"
+              },
+              {
+                "is_approved": true,
+                "response_code": 0,
+                "message": "High-risk transaction approved with fraud protection"
+              }
+            ],
+            "summary": {
+              "total": 2,
+              "approved": 2,
+              "rejected": 0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "get_health",
+      "name": "Check Service Health",
+      "description": "Checks the health status of the fraud validation service and returns current configuration information.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/health"
+      },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Service health status",
+            "example": "healthy"
+          },
+          "service": {
+            "type": "string",
+            "description": "Service name",
+            "example": "fraud-validation"
+          },
+          "version": {
+            "type": "string",
+            "description": "Service version",
+            "example": "1.0.0"
+          },
+          "config": {
+            "type": "object",
+            "description": "Current configuration summary",
+            "properties": {
+              "high_risk_threshold": {
+                "type": "string",
+                "description": "Threshold amount for high-risk transactions"
+              },
+              "allowed_low_risk_types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Allowed transaction types for low-risk"
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "name": "Get health status",
+          "input": {},
+          "output": {
+            "status": "healthy",
+            "service": "fraud-validation",
+            "version": "1.0.0",
+            "config": {
+              "high_risk_threshold": "5000.00",
+              "allowed_low_risk_types": ["FUND"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "get_config",
+      "name": "Get Configuration",
+      "description": "Retrieves the current fraud detection configuration including business rule thresholds and parameters.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/v1/config"
+      },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "high_risk_threshold": {
+            "type": "string",
+            "description": "Amount threshold for high-risk classification"
+          },
+          "allowed_low_risk_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Transaction types allowed for low-risk transactions"
+          },
+          "auto_enable_protection": {
+            "type": "boolean",
+            "description": "Whether to automatically enable fraud protection on rejection"
+          }
+        }
+      },
+      "examples": [
+        {
+          "name": "Get current configuration",
+          "input": {},
+          "output": {
+            "high_risk_threshold": "5000.00",
+            "allowed_low_risk_types": ["FUND"],
+            "auto_enable_protection": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "get_service_info",
+      "name": "Get Service Information",
+      "description": "Returns basic information about the fraud validation API including version, status, and documentation links.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/"
+      },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "Service name"
+          },
+          "version": {
+            "type": "string",
+            "description": "API version"
+          },
+          "status": {
+            "type": "string",
+            "description": "Operational status"
+          },
+          "documentation": {
+            "type": "string",
+            "description": "Path to OpenAPI documentation"
+          },
+          "health": {
+            "type": "string",
+            "description": "Path to health check endpoint"
+          }
+        }
+      },
+      "examples": [
+        {
+          "name": "Get service info",
+          "input": {},
+          "output": {
+            "service": "Fraud Validation API",
+            "version": "1.0.0",
+            "status": "operational",
+            "documentation": "/docs",
+            "health": "/health"
+          }
+        }
+      ]
+    }
+  ],
+  "businessRules": {
+    "description": "Fraud detection business rules implemented by this service",
+    "rules": [
+      {
+        "id": "R1",
+        "description": "Transactions greater than $5000 are classified as high-risk"
+      },
+      {
+        "id": "R2",
+        "description": "High-risk transactions without fraud protection are rejected (response code 403)"
+      },
+      {
+        "id": "R3",
+        "description": "High-risk transactions with fraud protection are approved (response code 0)"
+      },
+      {
+        "id": "R4",
+        "description": "Low-risk transactions with invalid type (not FUND) are rejected (response code 403)"
+      },
+      {
+        "id": "R5",
+        "description": "Low-risk FUND transactions are approved (response code 0)"
+      },
+      {
+        "id": "R6",
+        "description": "When a high-risk transaction is rejected, fraud protection is automatically enabled for the client"
+      }
+    ]
+  },
+  "responseCodes": {
+    "0": "Transaction approved - no fraud detected",
+    "400": "Bad request - invalid input data",
+    "403": "Transaction rejected - fraud risk detected",
+    "500": "Internal server error - system failure"
+  },
+  "tags": [
+    "fraud-detection",
+    "financial-services",
+    "transaction-validation",
+    "risk-management",
+    "banking",
+    "security"
+  ]
+}

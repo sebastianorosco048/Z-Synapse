@@ -1,0 +1,547 @@
+openapi: 3.0.3
+info:
+  title: Fraud Validation Service
+  description: |
+    Modern fraud validation microservice that validates financial transactions against fraud detection rules. 
+    Replaces legacy COBOL VALFRAUD system with cloud-native REST API.
+    
+    ## Business Rules
+    
+    * **R1**: Transactions > $5000 are classified as high-risk
+    * **R2**: High-risk transactions without fraud protection are rejected (response code 403)
+    * **R3**: High-risk transactions with fraud protection are approved (response code 0)
+    * **R4**: Low-risk transactions with invalid type (not FUND) are rejected (response code 403)
+    * **R5**: Low-risk FUND transactions are approved (response code 0)
+    * **R6**: When a high-risk transaction is rejected, fraud protection is automatically enabled for the client
+    
+    ## Response Codes
+    
+    * **0**: Transaction approved - no fraud detected
+    * **400**: Bad request - invalid input data
+    * **403**: Transaction rejected - fraud risk detected
+    * **500**: Internal server error - system failure
+  version: 1.0.0
+  contact:
+    name: Synapse-Z Team
+    email: support@synapse-z.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://crouch-haunt-wilt.ngrok-free.dev
+    description: Production server
+
+tags:
+  - name: Fraud Validation
+    description: Transaction fraud validation operations
+  - name: Configuration
+    description: Service configuration operations
+  - name: General
+    description: General service operations
+
+paths:
+  /:
+    get:
+      tags:
+        - General
+      summary: Get Service Information
+      description: Returns basic information about the fraud validation API including version, status, and documentation links
+      operationId: getServiceInfo
+      responses:
+        '200':
+          description: Service information retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                    description: Service name
+                    example: Fraud Validation API
+                  version:
+                    type: string
+                    description: API version
+                    example: 1.0.0
+                  status:
+                    type: string
+                    description: Operational status
+                    example: operational
+                  documentation:
+                    type: string
+                    description: Path to OpenAPI documentation
+                    example: /docs
+                  health:
+                    type: string
+                    description: Path to health check endpoint
+                    example: /health
+
+  /health:
+    get:
+      tags:
+        - General
+      summary: Check Service Health
+      description: Checks the health status of the fraud validation service and returns current configuration information
+      operationId: getHealth
+      responses:
+        '200':
+          description: Health check successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: healthy
+                service: fraud-validation
+                version: 1.0.0
+                config:
+                  high_risk_threshold: "5000.00"
+                  allowed_low_risk_types:
+                    - FUND
+
+  /api/v1/validate:
+    post:
+      tags:
+        - Fraud Validation
+      summary: Validate Transaction
+      description: |
+        Validates a single financial transaction against fraud detection rules. 
+        Checks if transaction is high-risk (>$5000) and requires fraud protection, 
+        or if it's a valid low-risk FUND transaction.
+      operationId: validateTransaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionRequest'
+            examples:
+              lowRiskApproved:
+                summary: Approve low-risk transaction
+                value:
+                  transaction_id: TRX001
+                  origin_account: ACC001
+                  destination_account: ACC002
+                  amount: "3000.00"
+                  transaction_type: FUND
+                  client_id: C001
+                  client_name: John Doe
+                  is_fraud_protected: false
+              highRiskRejected:
+                summary: Reject high-risk transaction without protection
+                value:
+                  transaction_id: TRX002
+                  origin_account: ACC003
+                  destination_account: ACC004
+                  amount: "6000.00"
+                  transaction_type: FUND
+                  client_id: C002
+                  client_name: Jane Smith
+                  is_fraud_protected: false
+              highRiskApproved:
+                summary: Approve high-risk transaction with protection
+                value:
+                  transaction_id: TRX003
+                  origin_account: ACC005
+                  destination_account: ACC006
+                  amount: "7500.00"
+                  transaction_type: FUND
+                  client_id: C003
+                  client_name: Bob Johnson
+                  is_fraud_protected: true
+      responses:
+        '200':
+          description: Validation completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationResponse'
+              examples:
+                approved:
+                  summary: Transaction approved
+                  value:
+                    is_approved: true
+                    response_code: 0
+                    message: Low-risk FUND transaction approved
+                    reason: null
+                    metadata:
+                      amount: "3000.00"
+                      transaction_type: FUND
+                      risk_level: LOW
+                rejected:
+                  summary: Transaction rejected
+                  value:
+                    is_approved: false
+                    response_code: 403
+                    message: High-risk transaction rejected - fraud protection required
+                    reason: HIGH_AMOUNT_WITHOUT_PROTECTION
+                    metadata:
+                      amount: "6000.00"
+                      transaction_type: FUND
+                      risk_level: HIGH
+        '400':
+          description: Invalid request data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/validate/batch:
+    post:
+      tags:
+        - Fraud Validation
+      summary: Validate Multiple Transactions
+      description: |
+        Validates multiple financial transactions in a single batch request. 
+        Processes up to 100 transactions and returns individual results plus summary statistics.
+      operationId: validateBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchTransactionRequest'
+            example:
+              transactions:
+                - transaction_id: TRX001
+                  origin_account: ACC001
+                  destination_account: ACC002
+                  amount: "3000.00"
+                  transaction_type: FUND
+                  client_id: C001
+                  client_name: John Doe
+                  is_fraud_protected: false
+                - transaction_id: TRX002
+                  origin_account: ACC003
+                  destination_account: ACC004
+                  amount: "6000.00"
+                  transaction_type: FUND
+                  client_id: C002
+                  client_name: Jane Smith
+                  is_fraud_protected: true
+      responses:
+        '200':
+          description: Batch validation completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchValidationResponse'
+              example:
+                results:
+                  - is_approved: true
+                    response_code: 0
+                    message: Low-risk FUND transaction approved
+                  - is_approved: true
+                    response_code: 0
+                    message: High-risk transaction approved with fraud protection
+                summary:
+                  total: 2
+                  approved: 2
+                  rejected: 0
+                  errors: 0
+        '400':
+          description: Invalid request data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/config:
+    get:
+      tags:
+        - Configuration
+      summary: Get Configuration
+      description: Retrieves the current fraud detection configuration including business rule thresholds and parameters
+      operationId: getConfig
+      responses:
+        '200':
+          description: Configuration retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigResponse'
+              example:
+                high_risk_threshold: "5000.00"
+                allowed_low_risk_types:
+                  - FUND
+                auto_enable_protection: true
+
+components:
+  schemas:
+    TransactionRequest:
+      type: object
+      required:
+        - transaction_id
+        - origin_account
+        - destination_account
+        - amount
+        - transaction_type
+        - client_id
+        - client_name
+        - is_fraud_protected
+      properties:
+        transaction_id:
+          type: string
+          description: Unique transaction identifier
+          minLength: 1
+          maxLength: 50
+          example: TRX001
+        origin_account:
+          type: string
+          description: Account from which funds are transferred
+          minLength: 1
+          maxLength: 50
+          example: ACC001
+        destination_account:
+          type: string
+          description: Account to which funds are transferred
+          minLength: 1
+          maxLength: 50
+          example: ACC002
+        amount:
+          type: string
+          description: Transaction amount as decimal string (e.g., '3000.00')
+          pattern: '^\d+(\.\d{1,2})?$'
+          example: "3000.00"
+        transaction_type:
+          type: string
+          description: "Transaction type code: FUND (fund transfer), WDRL (withdrawal), or DPST (deposit)"
+          enum:
+            - FUND
+            - WDRL
+            - DPST
+          example: FUND
+        client_id:
+          type: string
+          description: Client identifier
+          minLength: 1
+          maxLength: 50
+          example: C001
+        client_name:
+          type: string
+          description: Client full name
+          minLength: 1
+          maxLength: 200
+          example: John Doe
+        is_fraud_protected:
+          type: boolean
+          description: Whether client has fraud protection enabled
+          example: false
+        timestamp:
+          type: string
+          format: date-time
+          description: Transaction timestamp in ISO 8601 format
+          example: "2026-05-03T05:00:00Z"
+        description:
+          type: string
+          description: Optional transaction description
+          maxLength: 500
+          example: Monthly transfer
+        reference:
+          type: string
+          description: Optional external reference number
+          maxLength: 100
+          example: REF-12345
+        client_email:
+          type: string
+          format: email
+          description: Optional client email address
+          maxLength: 200
+          example: john.doe@example.com
+        client_phone:
+          type: string
+          description: Optional client phone number
+          maxLength: 50
+          example: "+1-555-0123"
+
+    ValidationResponse:
+      type: object
+      required:
+        - is_approved
+        - response_code
+        - message
+      properties:
+        is_approved:
+          type: boolean
+          description: Whether the transaction was approved
+          example: true
+        response_code:
+          type: integer
+          description: "Response code: 0 (approved), 403 (rejected), 400 (bad request), 500 (error)"
+          example: 0
+        message:
+          type: string
+          description: Human-readable message explaining the result
+          example: Low-risk FUND transaction approved
+        reason:
+          type: string
+          nullable: true
+          description: Specific reason for rejection (if rejected)
+          example: null
+        metadata:
+          type: object
+          nullable: true
+          description: Additional metadata about the validation
+          properties:
+            amount:
+              type: string
+              description: Transaction amount
+            transaction_type:
+              type: string
+              description: Transaction type
+            risk_level:
+              type: string
+              description: "Risk level: HIGH or LOW"
+          example:
+            amount: "3000.00"
+            transaction_type: FUND
+            risk_level: LOW
+        updated_client:
+          type: object
+          nullable: true
+          description: Updated client information if fraud protection was automatically enabled
+
+    BatchTransactionRequest:
+      type: object
+      required:
+        - transactions
+      properties:
+        transactions:
+          type: array
+          description: List of transactions to validate (1-100 items)
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/TransactionRequest'
+
+    BatchValidationResponse:
+      type: object
+      required:
+        - results
+        - summary
+      properties:
+        results:
+          type: array
+          description: List of validation results for each transaction
+          items:
+            $ref: '#/components/schemas/ValidationResponse'
+        summary:
+          type: object
+          description: Summary statistics for the batch
+          required:
+            - total
+            - approved
+            - rejected
+            - errors
+          properties:
+            total:
+              type: integer
+              description: Total number of transactions processed
+              example: 2
+            approved:
+              type: integer
+              description: Number of approved transactions
+              example: 1
+            rejected:
+              type: integer
+              description: Number of rejected transactions
+              example: 1
+            errors:
+              type: integer
+              description: Number of transactions with errors
+              example: 0
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - version
+        - config
+      properties:
+        status:
+          type: string
+          description: Service health status
+          example: healthy
+        service:
+          type: string
+          description: Service name
+          example: fraud-validation
+        version:
+          type: string
+          description: Service version
+          example: 1.0.0
+        config:
+          type: object
+          description: Current configuration summary
+          properties:
+            high_risk_threshold:
+              type: string
+              description: Threshold amount for high-risk transactions
+            allowed_low_risk_types:
+              type: array
+              items:
+                type: string
+              description: Allowed transaction types for low-risk
+
+    ConfigResponse:
+      type: object
+      properties:
+        high_risk_threshold:
+          type: string
+          description: Amount threshold for high-risk classification
+          example: "5000.00"
+        allowed_low_risk_types:
+          type: array
+          items:
+            type: string
+          description: Transaction types allowed for low-risk transactions
+          example:
+            - FUND
+        auto_enable_protection:
+          type: boolean
+          description: Whether to automatically enable fraud protection on rejection
+          example: true
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error type
+          example: ValidationError
+        message:
+          type: string
+          description: Error message
+          example: Invalid transaction amount
+        details:
+          type: object
+          nullable: true
+          description: Additional error details
+          example:
+            field: amount
+            value: "-100.00"
+
+# Made with Bob
